@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>VoxelMulti</title>
+
+<!--
+  ============================================================================
+  EDIT THESE TWO LINES BEFORE DEPLOYING
+  ============================================================================
+-->
+<script>
+window.CONFIG = {
+  WORKER_WS_URL: "wss://siri.opteharadadaisuke.workers.dev/ws",
+  SUPABASE_URL: "",
+  SUPABASE_ANON_KEY: "",
+};
+</script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+
+<style>
+  :root {
+    --panel-bg: rgba(18, 20, 16, 0.86);
+    --panel-border: #4a5a3a;
+    --accent: #8fbc4a;
+    --text: #e8ecdf;
+    --text-dim: #a4ac96;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #0b0e08;
+    font-family: -apple-system, "Hiragino Sans", "Segoe UI", sans-serif;
+    color: var(--text);
+    touch-action: none;
+    overscroll-behavior: none;
+  }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  /* ---------- Login overlay ---------- */
+  #login {
+    position: fixed; inset: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 30%, #2a3a1c 0%, #0b0e08 75%);
+  }
+  #login .card {
+    width: min(320px, 86vw);
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 28px 24px;
+    text-align: center;
+  }
+  #login h1 {
+    margin: 0 0 4px; font-size: 26px; letter-spacing: 1px;
+    color: var(--accent);
+  }
+  #login p.tag { margin: 0 0 20px; color: var(--text-dim); font-size: 13px; }
+  #login input {
+    width: 100%; padding: 12px 14px; font-size: 16px;
+    border-radius: 8px; border: 1px solid var(--panel-border);
+    background: #1b2016; color: var(--text); margin-bottom: 12px;
+  }
+  #login button {
+    width: 100%; padding: 13px; font-size: 16px; font-weight: 600;
+    border-radius: 8px; border: none; cursor: pointer;
+    background: var(--accent); color: #1a2410;
+  }
+  #login button:active { filter: brightness(0.9); }
+  #login .status { margin-top: 12px; font-size: 12px; color: var(--text-dim); min-height: 16px; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; display: none; }
+  #crosshair {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 18px; height: 18px;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(255,255,255,0.85);
+  }
+  #crosshair::before { top: 8px; left: 0; width: 18px; height: 2px; }
+  #crosshair::after { left: 8px; top: 0; width: 2px; height: 18px; }
+
+  #topbar {
+    position: absolute; top: 10px; left: 10px; right: 10px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  #status {
+    font-size: 12px; padding: 5px 10px; border-radius: 6px;
+    background: var(--panel-bg); border: 1px solid var(--panel-border);
+    color: var(--text-dim);
+  }
+  #status.connected { color: var(--accent); }
+
+  #hotbar {
+    position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 6px; pointer-events: auto;
+    background: var(--panel-bg); border: 1px solid var(--panel-border);
+    padding: 6px; border-radius: 10px;
+  }
+  .slot {
+    width: 42px; height: 42px; border-radius: 6px; cursor: pointer;
+    border: 2px solid transparent; position: relative;
+  }
+  .slot.selected { border-color: var(--accent); }
+  .slot span {
+    position: absolute; bottom: 1px; right: 3px; font-size: 9px; color: #fff;
+    text-shadow: 0 0 3px #000;
+  }
+
+  /* ---------- Touch controls ---------- */
+  #touchControls { position: absolute; inset: 0; pointer-events: none; display: none; }
+  #joyBase {
+    position: absolute; left: 26px; bottom: 90px; width: 108px; height: 108px;
+    border-radius: 50%; background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,255,255,0.25); pointer-events: auto;
+  }
+  #joyKnob {
+    position: absolute; left: 34px; top: 34px; width: 40px; height: 40px;
+    border-radius: 50%; background: rgba(255,255,255,0.35);
+  }
+  #lookZone {
+    position: absolute; right: 0; top: 0; width: 55%; height: 65%;
+    pointer-events: auto;
+  }
+  .actionBtn {
+    position: absolute; width: 60px; height: 60px; border-radius: 50%;
+    background: var(--panel-bg); border: 1px solid var(--panel-border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px; pointer-events: auto; user-select: none;
+  }
+  #btnBreak { right: 100px; bottom: 90px; }
+  #btnPlace { right: 26px; bottom: 150px; }
+  #btnJump  { right: 26px; bottom: 30px; }
+
+  /* ---------- Chat ---------- */
+  #chat {
+    position: absolute; left: 10px; bottom: 80px; width: min(280px, 60vw);
+    pointer-events: none;
+  }
+  #chatLog {
+    max-height: 140px; overflow: hidden; margin-bottom: 6px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  #chatLog div {
+    font-size: 12px; background: rgba(0,0,0,0.45); padding: 3px 7px;
+    border-radius: 5px; width: fit-content; max-width: 100%;
+    word-break: break-word;
+  }
+  #chatLog b { color: var(--accent); }
+  #chatForm { display: flex; gap: 4px; pointer-events: auto; }
+  #chatInput {
+    flex: 1; font-size: 13px; padding: 7px 9px; border-radius: 6px;
+    border: 1px solid var(--panel-border); background: rgba(0,0,0,0.5); color: var(--text);
+  }
+  #chatSend {
+    padding: 7px 12px; border-radius: 6px; border: none;
+    background: var(--accent); color: #1a2410; font-weight: 600;
+  }
+
+  #playerTag {
+    position: absolute; padding: 2px 6px; font-size: 11px;
+    background: rgba(0,0,0,0.55); border-radius: 4px; color: #fff;
+    transform: translate(-50%, -100%); white-space: nowrap;
+  }
+
+  #hint {
+    position: absolute; top: 46px; left: 10px; font-size: 11px;
+    color: var(--text-dim); background: var(--panel-bg); border: 1px solid var(--panel-border);
+    padding: 6px 9px; border-radius: 6px; max-width: 240px; line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="login">
+    <div class="card">
+      <h1>VoxelMulti</h1>
+      <p class="tag">ブラウザで動くマルチプレイヤー・ボクセルワールド</p>
+      <input id="nameInput" type="text" maxlength="16" placeholder="名前を入力" autocomplete="off" />
+      <button id="joinBtn">参加する</button>
+      <div class="status" id="loginStatus"></div>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div id="crosshair"></div>
+    <div id="topbar">
+      <div id="status">接続前</div>
+      <div id="hint">WASD移動 / マウスで視点 / 左クリック:破壊 / 右クリック:設置 / 1-5:ブロック選択</div>
+    </div>
+    <div id="hotbar"></div>
+    <div id="chat">
+      <div id="chatLog"></div>
+      <div id="chatForm">
+        <input id="chatInput" placeholder="メッセージを入力してEnter" autocomplete="off" />
+        <button id="chatSend">送信</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="touchControls">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <div id="lookZone"></div>
+    <div class="actionBtn" id="btnBreak">⛏</div>
+    <div class="actionBtn" id="btnPlace">➕</div>
+    <div class="actionBtn" id="btnJump">⤴</div>
+  </div>
+
+  <div id="tags"></div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+
+/* ============================================================================
+ * CONSTANTS & WORLD GENERATION
+ * (heightAt is a pure function of x,z only — every client that loads this
+ * page generates an identical base terrain with no network traffic at all.
+ * Only *edits* on top of this base terrain travel over the WebSocket.)
+ * ==========================================================================*/
+const RADIUS = 16;               // world spans -RADIUS..RADIUS on x and z
+const EYE_HEIGHT = 1.62;
+const GRAVITY = 22;
+const JUMP_SPEED = 8.2;
+const MOVE_SPEED = 4.6;
+const STEP_UP = 1.01;            // max height difference player can walk up
+
+const BLOCK_TYPES = {
+  1: { name: "草", color: 0x5b8f3a },
+  2: { name: "土", color: 0x7a5230 },
+  3: { name: "石", color: 0x8a8a8a },
+  4: { name: "木", color: 0x9c6b3f },
+  5: { name: "砂", color: 0xdccf8a },
+};
+
+function heightAt(x, z) {
+  const h =
+    3 +
+    2.2 * Math.sin(x * 0.28) +
+    2.2 * Math.cos(z * 0.24) +
+    1.2 * Math.sin((x + z) * 0.13) +
+    1.0 * Math.cos((x - z) * 0.17);
+  return Math.max(1, Math.round(h));
+}
+
+function key(x, y, z) { return x + "," + y + "," + z; }
+
+/** blocks: Map<"x,y,z", blockType> holding EVERY solid block currently in
+ *  the world (base terrain + edits merged together). */
+const blocks = new Map();
+
+function buildBaseTerrain() {
+  blocks.clear();
+  for (let x = -RADIUS; x <= RADIUS; x++) {
+    for (let z = -RADIUS; z <= RADIUS; z++) {
+      const h = heightAt(x, z);
+      for (let y = 0; y <= h; y++) {
+        let type = 3; // stone
+        if (y === h) type = 1;       // grass on top
+        else if (y >= h - 2) type = 2; // dirt just under the surface
+        blocks.set(key(x, y, z), type);
+      }
+    }
+  }
+}
+buildBaseTerrain();
+
+function groundHeightAt(x, z) {
+  // Highest solid block at this column, scanning the live `blocks` map so
+  // player-made edits affect movement immediately.
+  const bx = Math.round(x), bz = Math.round(z);
+  let top = -1;
+  for (let y = 0; y <= 24; y++) {
+    if (blocks.has(key(bx, y, bz))) top = y;
+  }
+  return top;
+}
+
+function applyBlockDiff(x, y, z, blockType) {
+  const k = key(x, y, z);
+  if (blockType === 0) blocks.delete(k);
+  else blocks.set(k, blockType);
+}
+
+/* ============================================================================
+ * THREE.JS SCENE
+ * ==========================================================================*/
+const canvas = document.createElement("canvas");
+document.getElementById("app").prepend(canvas);
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fd0ee);
+scene.fog = new THREE.Fog(0x8fd0ee, 28, 60);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(20, 30, 10);
+scene.add(sun);
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ---- instanced block rendering ---- */
+const blockGeom = new THREE.BoxGeometry(1, 1, 1);
+const materials = {};
+for (const t of Object.keys(BLOCK_TYPES)) {
+  materials[t] = new THREE.MeshLambertMaterial({ color: BLOCK_TYPES[t].color });
+}
+let meshes = {};       // type -> InstancedMesh
+let meshCoords = {};   // type -> [[x,y,z], ...] indexed same as instance id
+let rebuildQueued = false;
+
+function queueRebuild() {
+  if (rebuildQueued) return;
+  rebuildQueued = true;
+  requestAnimationFrame(() => { rebuildQueued = false; rebuildInstances(); });
+}
+
+function rebuildInstances() {
+  const groups = {};
+  for (const t of Object.keys(BLOCK_TYPES)) groups[t] = [];
+  for (const [k, type] of blocks) groups[type]?.push(k);
+
+  const m4 = new THREE.Matrix4();
+  for (const t of Object.keys(BLOCK_TYPES)) {
+    if (meshes[t]) {
+      // NOTE: geometry/material are shared across rebuilds on purpose, so
+      // we only detach the old mesh from the scene here (not .dispose()).
+      scene.remove(meshes[t]);
+    }
+    const keys = groups[t];
+    const count = Math.max(keys.length, 1);
+    const mesh = new THREE.InstancedMesh(blockGeom, materials[t], count);
+    mesh.count = keys.length;
+    const coords = new Array(keys.length);
+    keys.forEach((k, i) => {
+      const [x, y, z] = k.split(",").map(Number);
+      m4.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
+      mesh.setMatrixAt(i, m4);
+      coords[i] = [x, y, z];
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.userData.blockType = t;
+    scene.add(mesh);
+    meshes[t] = mesh;
+    meshCoords[t] = coords;
+  }
+}
+rebuildInstances();
+
+/* ---- other players ---- */
+const remotePlayers = new Map(); // id -> {mesh, tag, target:{x,y,z,rot}}
+const tagsEl = document.getElementById("tags");
+
+function makePlayerMesh() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.32, 0.9, 4, 8),
+    new THREE.MeshLambertMaterial({ color: 0xf2c14e })
+  );
+  body.position.y = 0.85;
+  g.add(body);
+  return g;
+}
+
+function addRemotePlayer(id, name, x, y, z, rot) {
+  if (remotePlayers.has(id)) return;
+  const mesh = makePlayerMesh();
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  const tag = document.createElement("div");
+  tag.id = "playerTag";
+  tag.style.position = "absolute";
+  tag.className = "";
+  tag.textContent = name;
+  tag.style.cssText =
+    "position:absolute;padding:2px 6px;font-size:11px;background:rgba(0,0,0,0.55);border-radius:4px;color:#fff;transform:translate(-50%,-100%);white-space:nowrap;";
+  tagsEl.appendChild(tag);
+  remotePlayers.set(id, { mesh, tag, target: { x, y, z, rot }, name });
+}
+function removeRemotePlayer(id) {
+  const p = remotePlayers.get(id);
+  if (!p) return;
+  scene.remove(p.mesh);
+  p.tag.remove();
+  remotePlayers.delete(id);
+}
+function updateRemotePlayer(id, x, y, z, rot) {
+  const p = remotePlayers.get(id);
+  if (!p) return;
+  p.target.x = x; p.target.y = y; p.target.z = z; p.target.rot = rot;
+}
+
+/* ============================================================================
+ * LOCAL PLAYER STATE + CONTROLS
+ * ==========================================================================*/
+const player = {
+  x: 0, y: heightAt(0, 0) + 2, z: 0,
+  yaw: 0, pitch: 0,
+  vy: 0,
+  onGround: false,
+  selected: 1,
+};
+
+let yawObj = new THREE.Object3D();
+scene.add(yawObj);
+
+const keysDown = new Set();
+addEventListener("keydown", (e) => {
+  keysDown.add(e.code);
+  const n = Number(e.key);
+  if (n >= 1 && n <= 5) selectSlot(n);
+});
+addEventListener("keyup", (e) => keysDown.delete(e.code));
+
+/* ---- pointer lock (desktop) ---- */
+let pointerLocked = false;
+canvas.addEventListener("click", () => {
+  if (!isTouch && !pointerLocked) canvas.requestPointerLock();
+});
+document.addEventListener("pointerlockchange", () => {
+  pointerLocked = document.pointerLockElement === canvas;
+});
+addEventListener("mousemove", (e) => {
+  if (!pointerLocked) return;
+  player.yaw -= e.movementX * 0.0022;
+  player.pitch -= e.movementY * 0.0022;
+  clampPitch();
+});
+canvas.addEventListener("mousedown", (e) => {
+  if (!pointerLocked) return;
+  if (e.button === 0) breakBlock();
+  if (e.button === 2) placeBlock();
+});
+addEventListener("contextmenu", (e) => { if (pointerLocked) e.preventDefault(); });
+
+function clampPitch() {
+  const lim = Math.PI / 2 - 0.05;
+  player.pitch = Math.max(-lim, Math.min(lim, player.pitch));
+}
+
+/* ---- touch controls (mobile) ---- */
+const isTouch = matchMedia("(pointer: coarse)").matches;
+if (isTouch) document.getElementById("touchControls").style.display = "block";
+
+const moveVec = { x: 0, y: 0 }; // from joystick, x=strafe, y=forward
+(function setupJoystick() {
+  const base = document.getElementById("joyBase");
+  const knob = document.getElementById("joyKnob");
+  let activeId = null, originX = 0, originY = 0;
+  const RADIUS_PX = 44;
+
+  base.addEventListener("touchstart", (e) => {
+    const t = e.changedTouches[0];
+    activeId = t.identifier;
+    const r = base.getBoundingClientRect();
+    originX = r.left + r.width / 2;
+    originY = r.top + r.height / 2;
+  }, { passive: true });
+
+  addEventListener("touchmove", (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier !== activeId) continue;
+      let dx = t.clientX - originX, dy = t.clientY - originY;
+      const dist = Math.min(RADIUS_PX, Math.hypot(dx, dy));
+      const ang = Math.atan2(dy, dx);
+      dx = Math.cos(ang) * dist; dy = Math.sin(ang) * dist;
+      knob.style.left = 34 + dx + "px";
+      knob.style.top = 34 + dy + "px";
+      moveVec.x = dx / RADIUS_PX;
+      moveVec.y = -dy / RADIUS_PX;
+    }
+  }, { passive: true });
+
+  addEventListener("touchend", (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier !== activeId) continue;
+      activeId = null;
+      moveVec.x = 0; moveVec.y = 0;
+      knob.style.left = "34px"; knob.style.top = "34px";
+    }
+  });
+})();
+
+(function setupLookZone() {
+  const zone = document.getElementById("lookZone");
+  let activeId = null, lastX = 0, lastY = 0;
+  zone.addEventListener("touchstart", (e) => {
+    const t = e.changedTouches[0];
+    activeId = t.identifier; lastX = t.clientX; lastY = t.clientY;
+  }, { passive: true });
+  addEventListener("touchmove", (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier !== activeId) continue;
+      const dx = t.clientX - lastX, dy = t.clientY - lastY;
+      lastX = t.clientX; lastY = t.clientY;
+      player.yaw -= dx * 0.0032;
+      player.pitch -= dy * 0.0032;
+      clampPitch();
+    }
+  }, { passive: true });
+  addEventListener("touchend", (e) => {
+    for (const t of e.changedTouches) if (t.identifier === activeId) activeId = null;
+  });
+})();
+
+document.getElementById("btnBreak").addEventListener("touchstart", (e) => { e.preventDefault(); breakBlock(); });
+document.getElementById("btnPlace").addEventListener("touchstart", (e) => { e.preventDefault(); placeBlock(); });
+document.getElementById("btnJump").addEventListener("touchstart", (e) => { e.preventDefault(); tryJump(); });
+
+/* ---- hotbar ---- */
+const hotbarEl = document.getElementById("hotbar");
+Object.keys(BLOCK_TYPES).forEach((t) => {
+  const el = document.createElement("div");
+  el.className = "slot" + (Number(t) === player.selected ? " selected" : "");
+  el.style.background = "#" + BLOCK_TYPES[t].color.toString(16).padStart(6, "0");
+  el.dataset.type = t;
+  el.innerHTML = `<span>${t}</span>`;
+  el.addEventListener("pointerdown", () => selectSlot(Number(t)));
+  hotbarEl.appendChild(el);
+});
+function selectSlot(n) {
+  if (!BLOCK_TYPES[n]) return;
+  player.selected = n;
+  [...hotbarEl.children].forEach((el) => el.classList.toggle("selected", Number(el.dataset.type) === n));
+}
+
+/* ---- jump ---- */
+function tryJump() {
+  if (player.onGround) player.vy = JUMP_SPEED;
+}
+
+/* ============================================================================
+ * BLOCK INTERACTION (always raycast from screen centre / crosshair)
+ * ==========================================================================*/
+const raycaster = new THREE.Raycaster();
+raycaster.far = 7;
+
+function raycastBlock() {
+  raycaster.set(camera.position, camera.getWorldDirection(new THREE.Vector3()));
+  const objs = Object.values(meshes);
+  const hits = raycaster.intersectObjects(objs, false);
+  if (!hits.length) return null;
+  const hit = hits[0];
+  const type = hit.object.userData.blockType;
+  const coord = meshCoords[type][hit.instanceId];
+  const normal = hit.face.normal;
+  return { coord, normal, distance: hit.distance };
+}
+
+function breakBlock() {
+  const hit = raycastBlock();
+  if (!hit) return;
+  const [x, y, z] = hit.coord;
+  applyBlockDiff(x, y, z, 0);
+  queueRebuild();
+  sendMsg({ type: "block", x, y, z, blockType: 0 });
+}
+
+function placeBlock() {
+  const hit = raycastBlock();
+  if (!hit) return;
+  const [x, y, z] = hit.coord;
+  const nx = x + Math.round(hit.normal.x);
+  const ny = y + Math.round(hit.normal.y);
+  const nz = z + Math.round(hit.normal.z);
+  // avoid placing a block on top of/inside yourself
+  const feetY = Math.floor(player.y);
+  if (Math.round(player.x) === nx && Math.round(player.z) === nz && (ny === feetY || ny === feetY + 1)) return;
+  if (blocks.has(key(nx, ny, nz))) return;
+  applyBlockDiff(nx, ny, nz, player.selected);
+  queueRebuild();
+  sendMsg({ type: "block", x: nx, y: ny, z: nz, blockType: player.selected });
+}
+
+/* ============================================================================
+ * NETWORKING
+ * ==========================================================================*/
+let ws = null;
+let selfId = null;
+let wsReady = false;
+const statusEl = document.getElementById("status");
+
+function setStatus(text, connected) {
+  statusEl.textContent = text;
+  statusEl.classList.toggle("connected", !!connected);
+}
+
+function sendMsg(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function connect(name) {
+  setStatus("接続中…", false);
+  ws = new WebSocket(window.CONFIG.WORKER_WS_URL);
+
+  ws.onopen = () => {
+    wsReady = true;
+    setStatus("接続済み", true);
+    sendMsg({ type: "join", name, x: player.x, y: player.y, z: player.z });
+  };
+
+  ws.onclose = () => {
+    wsReady = false;
+    setStatus("切断。5秒後に再接続…", false);
+    setTimeout(() => connect(name), 5000);
+  };
+
+  ws.onerror = () => setStatus("接続エラー", false);
+
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+
+    switch (msg.type) {
+      case "init": {
+        selfId = msg.selfId;
+        for (const b of msg.blocks) applyBlockDiff(b[0], b[1], b[2], b[3]);
+        queueRebuild();
+        for (const p of msg.players) addRemotePlayer(p.id, p.name, p.x, p.y, p.z, p.rot);
+        break;
+      }
+      case "playerJoined":
+        addRemotePlayer(msg.id, msg.name, msg.x, msg.y, msg.z, msg.rot);
+        addChat("system", `${msg.name} が参加しました`);
+        break;
+      case "playerLeft": {
+        const p = remotePlayers.get(msg.id);
+        if (p) addChat("system", `${p.name} が退出しました`);
+        removeRemotePlayer(msg.id);
+        break;
+      }
+      case "playerMoved":
+        updateRemotePlayer(msg.id, msg.x, msg.y, msg.z, msg.rot);
+        break;
+      case "blockUpdate":
+        applyBlockDiff(msg.x, msg.y, msg.z, msg.blockType);
+        queueRebuild();
+        break;
+      case "chat":
+        addChat(msg.name, msg.text);
+        break;
+    }
+  };
+}
+
+/* throttled position broadcast */
+let lastSent = 0;
+function maybeSendMove(now) {
+  if (!wsReady) return;
+  if (now - lastSent < 80) return;
+  lastSent = now;
+  sendMsg({ type: "move", x: player.x, y: player.y, z: player.z, rot: player.yaw });
+}
+
+/* ---- chat UI ---- */
+const chatLog = document.getElementById("chatLog");
+function addChat(name, text) {
+  const div = document.createElement("div");
+  div.innerHTML = name === "system" ? `<i>${text}</i>` : `<b>${name}:</b> ${escapeHtml(text)}`;
+  chatLog.appendChild(div);
+  while (chatLog.children.length > 6) chatLog.removeChild(chatLog.firstChild);
+}
+function escapeHtml(s) { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+
+const chatInput = document.getElementById("chatInput");
+document.getElementById("chatSend").addEventListener("click", sendChat);
+chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+function sendChat() {
+  const text = chatInput.value.trim();
+  if (!text) return;
+  sendMsg({ type: "chat", text });
+  chatInput.value = "";
+}
+
+/* ============================================================================
+ * OPTIONAL: SUPABASE (anonymous login + last-position save)
+ * ==========================================================================*/
+let sb = null;
+let sbUserId = null;
+const SUPA_ON = !!(window.CONFIG.SUPABASE_URL && window.CONFIG.SUPABASE_ANON_KEY);
+
+async function supabaseInit() {
+  if (!SUPA_ON) return null;
+  sb = window.supabase.createClient(window.CONFIG.SUPABASE_URL, window.CONFIG.SUPABASE_ANON_KEY);
+  const { data, error } = await sb.auth.signInAnonymously();
+  if (error) { console.warn("Supabase anonymous sign-in failed:", error.message); return null; }
+  sbUserId = data.user.id;
+  const { data: row } = await sb.from("players").select("*").eq("id", sbUserId).maybeSingle();
+  return row;
+}
+
+async function supabaseSave() {
+  if (!SUPA_ON || !sbUserId) return;
+  await sb.from("players").upsert({
+    id: sbUserId,
+    name: document.getElementById("nameInput").value.slice(0, 16) || "Guest",
+    x: player.x, y: player.y, z: player.z,
+    updated_at: new Date().toISOString(),
+  });
+}
+setInterval(supabaseSave, 8000);
+addEventListener("beforeunload", () => { if (SUPA_ON) navigator.sendBeacon && supabaseSave(); });
+
+/* ============================================================================
+ * BOOT / LOGIN FLOW
+ * ==========================================================================*/
+const loginEl = document.getElementById("login");
+const nameInput = document.getElementById("nameInput");
+const loginStatus = document.getElementById("loginStatus");
+
+(async function initLogin() {
+  if (SUPA_ON) {
+    loginStatus.textContent = "アカウントを確認中…";
+    try {
+      const row = await supabaseInit();
+      if (row) {
+        nameInput.value = row.name || "";
+        if (typeof row.x === "number") { player.x = row.x; player.y = row.y; player.z = row.z; }
+        loginStatus.textContent = "前回の続きから再開できます";
+      } else {
+        loginStatus.textContent = "";
+      }
+    } catch (e) {
+      loginStatus.textContent = "Supabase未設定 or 接続失敗（ログインなしで続行）";
+    }
+  }
+})();
+
+document.getElementById("joinBtn").addEventListener("click", startGame);
+nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") startGame(); });
+
+function startGame() {
+  const name = (nameInput.value || "Guest").trim().slice(0, 16) || "Guest";
+  loginEl.style.display = "none";
+  document.getElementById("hud").style.display = "block";
+  connect(name);
+  requestAnimationFrame(loop);
+}
+
+/* ============================================================================
+ * MAIN LOOP
+ * ==========================================================================*/
+let lastT = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+
+  updatePlayer(dt);
+  updateRemoteInterpolation(dt);
+  updateTagPositions();
+  maybeSendMove(now);
+
+  renderer.render(scene, camera);
+}
+
+function updatePlayer(dt) {
+  let fwd = 0, strafe = 0;
+  if (keysDown.has("KeyW")) fwd += 1;
+  if (keysDown.has("KeyS")) fwd -= 1;
+  if (keysDown.has("KeyD")) strafe += 1;
+  if (keysDown.has("KeyA")) strafe -= 1;
+  if (keysDown.has("Space")) tryJump();
+  fwd += moveVec.y; strafe += moveVec.x;
+
+  const len = Math.hypot(fwd, strafe);
+  if (len > 1) { fwd /= len; strafe /= len; }
+
+  const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+  const dx = (-sinY * fwd + cosY * strafe) * MOVE_SPEED * dt;
+  const dz = (-cosY * fwd - sinY * strafe) * MOVE_SPEED * dt;
+
+  const targetX = player.x + dx;
+  const targetZ = player.z + dz;
+  const groundHere = groundHeightAt(player.x, player.z);
+  const groundTarget = groundHeightAt(targetX, targetZ);
+
+  if (groundTarget - groundHere <= STEP_UP) {
+    player.x = targetX;
+    player.z = targetZ;
+  }
+
+  // vertical physics
+  player.vy -= GRAVITY * dt;
+  player.y += player.vy * dt;
+  const ground = groundHeightAt(player.x, player.z) + 1;
+  if (player.y <= ground) {
+    player.y = ground;
+    player.vy = 0;
+    player.onGround = true;
+  } else {
+    player.onGround = false;
+  }
+
+  camera.position.set(player.x, player.y + EYE_HEIGHT, player.z);
+  camera.rotation.order = "YXZ";
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+}
+
+function updateRemoteInterpolation(dt) {
+  for (const [, p] of remotePlayers) {
+    p.mesh.position.x += (p.target.x - p.mesh.position.x) * Math.min(1, dt * 10);
+    p.mesh.position.y += (p.target.y - p.mesh.position.y) * Math.min(1, dt * 10);
+    p.mesh.position.z += (p.target.z - p.mesh.position.z) * Math.min(1, dt * 10);
+    p.mesh.rotation.y += (p.target.rot - p.mesh.rotation.y) * Math.min(1, dt * 10);
+  }
+}
+
+const projected = new THREE.Vector3();
+function updateTagPositions() {
+  for (const [, p] of remotePlayers) {
+    projected.copy(p.mesh.position);
+    projected.y += 1.9;
+    projected.project(camera);
+    const behind = projected.z > 1;
+    const sx = (projected.x * 0.5 + 0.5) * innerWidth;
+    const sy = (-projected.y * 0.5 + 0.5) * innerHeight;
+    p.tag.style.display = behind ? "none" : "block";
+    p.tag.style.left = sx + "px";
+    p.tag.style.top = sy + "px";
+  }
+}
+</script>
+</body>
+</html>

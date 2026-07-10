@@ -1,0 +1,15 @@
+name = "voxelmulti-worker"
+main = "src/index.ts"
+compatibility_date = "2026-07-01"
+
+# WebSocket endpoint lives at:  https://<your-worker-subdomain>.workers.dev/ws
+# Free plan note: Durable Objects on the Workers Free plan must use the
+# SQLite storage backend, which is exactly what this project uses below.
+
+[[durable_objects.bindings]]
+name = "WORLD_ROOM"
+class_name = "WorldRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WorldRoom"]
